@@ -1,0 +1,16 @@
+Package: linr
+Type: Package
+Title: Help me use R quickly
+Version: 2.1.0
+Author: Linze Yu
+Maintainer: Linze Yu <linz.yu@outlook.com>
+Depends: rio,data.table,tidyfst,tidyverse,knitr,showtext,furrr,doParallel
+Imports: ggplot2, stats, survival, yardstick, ggsurvfit, timeROC, survminer, cowplot, tune
+Suggests: testthat (>= 3.0.0), mlr3, mlr3proba, patchwork, pROC, rms, glmnet
+Description: 个人 R 工具箱：读写/标准化工具、lin_theme 主题、dca/stdca 决策曲线，以及 ev_* 评估绘图族（ev_roc, ev_calib, ev_dca, ev_km, ev_risk, ev_cut, ev_metrics 等）。
+Encoding: UTF-8
+License: NA
+LazyData: false
+Date: `2022/3/1`
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.2.9000
