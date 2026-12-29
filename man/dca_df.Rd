@@ -23,33 +23,87 @@ dca_df(
 \arguments{
 \item{data}{data.frame}
 
-\item{outcome}{结局列名（0/1）}
+\item{outcome}{结局列名，0/1 编码}
 
-\item{predictors}{预测列名向量}
+\item{predictors}{预测列名向量（可同时放多个模型）}
 
-\item{xstart}{阈值起点}
+\item{xstart}{阈值起点，默认 0.001}
 
-\item{xstop}{阈值终点}
+\item{xstop}{阈值终点，默认 0.999}
 
-\item{xby}{阈值步长}
+\item{xby}{阈值步长，默认 0.001}
 
-\item{ymin}{净获益下限}
+\item{ymin}{净获益下限（兼容参数，绘图用）}
 
-\item{probability}{predictors 是否为概率（TRUE/FALSE 向量）}
+\item{probability}{predictors 是否已是概率（TRUE/FALSE；长度 1 自动循环）}
 
-\item{harm}{harm 向量（可选）}
+\item{harm}{harm 向量（可选，每条曲线一个常数）}
 
-\item{intervention}{是否输出干预相关量}
+\item{intervention}{是否输出 \code{interventions.avoided}（默认 FALSE）}
 
-\item{interventionper}{每多少干预报一次}
+\item{interventionper}{每多少人报一次「少干预」（默认 100）}
 
-\item{smooth}{是否 loess 平滑}
+\item{smooth}{是否 loess 平滑（默认 TRUE）}
 
-\item{loess.span}{平滑跨度}
+\item{loess.span}{loess 跨度（默认 0.10）}
 }
 \value{
-list（net.benefit 等）
+\code{list}：
+\itemize{
+\item \code{net.benefit}：data.table，每个阈值一行；列 \code{threshold}, \code{all}, \code{none}, \code{w},
+\code{TP}, \code{FP}, \code{TN}, \code{FN} 及对应 rate，各 predictor 的 NB、\verb{<pred>_N}、\verb{<pred>_sm}
+\item \code{interventions.avoided}：data.table（同为阈值行，值为「少干预人数」）
+\item \code{N}（complete.cases 后的样本量）、\code{predictors}（data.table：predictor / harm.applied /
+probability）、\code{interventions.avoided.per}
+}
 }
 \description{
-Vickers 的 decision curve analysis（二分类，outcome 须 0/1），返回 net.benefit 表
+决策曲线分析（decision curve analysis, DCA；Vickers & Elkin 2006），二分类结局。
+对每个阈值概率 \code{t}，计算「预测概率 >= t 就干预」这一策略的临床净获益（net benefit）：
+
+\code{NB(t) = TP(t)/n - FP(t)/n * t/(1-t)}
+
+并与两条参考策略对比：\strong{全部干预}（all）和\strong{全不干预}（none，NB 恒为 0）。
+}
+\details{
+\itemize{
+\item \strong{阈值 t 的含义}：愿意在预测风险 >= t 时接受干预，等价于认为
+「漏掉一个真阳性」的代价是「一个假阳性」的 \code{t/(1-t)} 倍（threshold odds）。
+阈值低 = 怕漏诊；阈值高 = 怕过度治疗。
+\item \strong{harm}：干预本身的额外危害（常数），传长度与 \code{predictors} 相同的向量，
+从该曲线 NB 里直接减掉。
+\item \strong{interventions.avoided}：相对「全部干预」每 \code{interventionper} 人少干预的人数。
+\item \strong{probability = FALSE}：预测列不是概率时，内部用 logistic 回归把它转成概率；
+线性假设可能导致校准误差，能自己给概率就别用这个开关。
+\item \strong{smooth = TRUE}：对 NB 曲线做 loess 平滑（\code{loess.span} 跨度），平滑列后缀 \verb{_sm}（画图用）。
+\item 数值与 \code{dca_dt()} 一致（逐列 all.equal 通过）；大样本 / 细阈值网格优先用 \code{dca_dt()}。
+\item 阈值 \strong{>= 1} 会自动剔除（\code{t/(1-t) = Inf}）并 warning。
+}
+}
+\examples{
+set.seed(1)
+d <- data.frame(y = rbinom(300, 1, 0.3), p = runif(300))
+r <- dca_df(d, outcome = "y", predictors = "p",
+            probability = TRUE, xby = 0.05, xstop = 0.6, smooth = FALSE)
+head(r$net.benefit[, c("threshold", "all", "p")])
+
+}
+\references{
+Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction
+models. Med Decis Making. 2006;26(6):565-574. doi:10.1177/0272989X06295361
+
+Vickers AJ, Cronin AM, Elkin EB, Gonen M. Extensions to decision curve analysis, a novel
+method for evaluating diagnostic tests, prediction models and molecular markers.
+BMC Med Inform Decis Mak. 2008;8:53. doi:10.1186/1472-6947-8-53
+
+Vickers AJ, Van Calster B, Steyerberg EW. Net benefit approaches to the evaluation of
+prediction models, molecular markers, and diagnostic tests. BMJ. 2016;352:i6.
+doi:10.1136/bmj.i6
+
+Van Calster B, Wynants L, Verbeek JFM, et al. Reporting and interpreting decision curve
+analysis: a guide for investigators. Eur Urol. 2018;74(6):796-804.
+doi:10.1016/j.eururo.2018.08.038
+}
+\seealso{
+\code{\link[=dca_dt]{dca_dt()}}, \code{\link[=ev_dca]{ev_dca()}}, \code{\link[=stdca_df]{stdca_df()}}, \code{\link[=stdca_dt]{stdca_dt()}}
 }
