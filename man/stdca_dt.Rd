@@ -2,7 +2,7 @@
 % Please edit documentation in R/stdca-dt.R
 \name{stdca_dt}
 \alias{stdca_dt}
-\title{stdca_dt}
+\title{时间依赖决策曲线分析（data.table 高性能版）}
 \usage{
 stdca_dt(
   data,
@@ -28,44 +28,124 @@ stdca_dt(
 \arguments{
 \item{data}{data.frame / data.table}
 
-\item{outcome}{结局列名（0/1）}
+\item{outcome}{结局列名（0/1；\code{cmprsk=TRUE} 时 0/1/2）}
 
 \item{ttoutcome}{生存时间列名}
 
-\item{timepoint}{时间点（天）}
+\item{timepoint}{时间点 τ（与时间同单位，如天）}
 
-\item{predictors}{预测列名向量}
+\item{predictors}{预测列名向量（多个模型）}
 
-\item{xstart}{阈值起点}
+\item{xstart}{阈值起点，默认 0.001}
 
-\item{xstop}{阈值终点}
+\item{xstop}{阈值终点，默认 0.999}
 
-\item{xby}{阈值步长}
+\item{xby}{阈值步长，默认 0.001}
 
-\item{probability}{predictors 是否为概率（NULL/FALSE 则 Cox 转概率）}
+\item{probability}{predictors 是否已是概率（NULL/FALSE → Cox 转概率）}
 
 \item{harm}{harm 向量（可选）}
 
-\item{intervention}{是否输出 interventions.avoided（兼容原版结构）}
+\item{intervention}{是否输出 \code{interventions.avoided}}
 
-\item{interventionper}{每多少干预报一次}
+\item{interventionper}{每多少人报一次「少干预」（默认 100）}
 
-\item{smooth}{是否 loess 平滑}
+\item{smooth}{是否 loess 平滑（默认 TRUE）}
 
-\item{loess.span}{平滑跨度}
+\item{loess.span}{loess 跨度（默认 0.10）}
 
-\item{cmprsk}{TRUE=竞争风险（outcome 编码 0=删失/1=事件/2=竞争事件），用 Aalen-Johansen CIF 代替 KM（Vickers 2008 扩展）}
+\item{cmprsk}{TRUE = 竞争风险（outcome 0=删失/1=事件/2=竞争事件），用 Aalen–Johansen
+CIF 代替 KM（Vickers 2008 扩展）}
 
-\item{ipcw}{TRUE=条件逆概率删失加权（CIPCW, Farahmand 2026）NB：Cox 删失模型 + 加权 Prev/Se/Sp，抗信息性删失}
+\item{ipcw}{TRUE = 条件逆概率删失加权（CIPCW）稳健 NB：Cox 删失模型 + 加权 Prev/Se/Sp，
+抗信息性删失（Farahmand 2026）}
 
 \item{ipcw_vars}{删失模型协变量列名（默认 NULL → 用 predictors）}
 
 \item{ipcw_minprob}{删失概率 Ĝ 的下限截断（默认 0.02，即权重上限 50）}
 }
 \value{
-list：net.benefit / interventions.avoided / N / predictors / interventions.avoided.per
+\code{list}：\code{net.benefit}（data.table：threshold / all / none / w / 各 predictor 的
+NB、\verb{_sm}）、\code{interventions.avoided}、\code{N}、\code{predictors}、\code{interventions.avoided.per}
 }
 \description{
-时间依赖决策曲线净获益（高性能 data.table 版，仅计算）。与 stdca_df() 的 net.benefit 数值一致：
-  每个阈值只用「超过阈值的子集」的 KM 风险，按不同子集大小去重后只算 1 次（不再 1000 次 survfit）。
+与 \code{\link[=stdca_df]{stdca_df()}} 同一套生存 DCA 定义（Vickers 等 2008 的时间点扩展），
+但按「阈值切出来的子集大小」去重：同一个 k 只估 1 次 KM，再按阈值映射回去
+（原来 1000 个阈值就要 1000 次 \code{survfit}）。
+
+支持三种生存风险估计：
+\itemize{
+\item \verb{cmprsk = FALSE, ipcw = FALSE}：\strong{Kaplan–Meier}（默认）
+\item \code{cmprsk = TRUE}：\strong{Aalen–Johansen} 累积发生率（竞争风险）
+\item \code{ipcw = TRUE}：\strong{CIPCW} 加权（信息性删失下的稳健 NB）
+}
+}
+\details{
+\itemize{
+\item 阈值 t：把 \code{p > t} 的人挑出来（x=1），估该子集到 τ 的风险 \verb{p̂}，则
+\verb{NB(t) = p̂·P(x=1) − (1−p̂)·P(x=1)·t/(1−t)}；\code{all} 线用全体。
+\item \strong{\code{cmprsk = TRUE}}：\code{outcome} 编码 \code{0} 删失 / \code{1} 事件 / \code{2} 竞争事件；
+用 \code{survfit(Surv(time, factor(status)) ~ 1)} 的 Aalen–Johansen 的 \code{pstate[, "1"]}
+作为风险（等价 \code{cmprsk::cuminc}，两版 max|Δ| = 0）。只支持 \code{probability = TRUE}。
+\item \strong{\code{ipcw = TRUE}}（Farahmand 2026，arXiv:2611.21953）：
+用 Cox 删失模型估 \code{Ĝ(u | X) = P(C > u | X)}（删失当事件；协变量 = \code{ipcw_vars}，
+默认用 \code{predictors}），事件权重 \verb{W = 1/Ĝ(T̃− | X)}，τ 时仍无事件用
+\code{1/Ĝ(τ | X)}，τ 前删失 = 0。按论文 Eq.1-3：
+\code{Prev = A/D}，\code{Se = B/A}，\code{Sp = C/Dneg}，
+\verb{NB = Prev·Se − (1−Prev)(1−Sp)·t/(1−t)}，
+其中 \code{A = Σ事件W}，\verb{D = Σ事件W + Σ存活W'}，\verb{B = Σ事件&(p>t) W}，
+\verb{C = Σ存活&(p≤t) W'}。\code{nb$all} 同步改用同一套权重的 \verb{Prev − (1−Prev)·t/(1−t)}。
+Ĝ 下限截断 \code{ipcw_minprob}（默认 0.02，≈ 权重上限 50）。
+\item \strong{\code{harm}}：每条曲线减一个常数；\code{interventions.avoided} 的换算同 \code{dca_df()}。
+\item \code{probability = FALSE}：Cox 把预测列转成 τ 时刻的预测概率（逐患者，非全体同值）；
+\code{cmprsk = TRUE} 时禁止（须给概率）。
+\item 数值与 \code{stdca_df()} 的 KM 路径一致。
+}
+}
+\examples{
+set.seed(1)
+d <- data.frame(time = rexp(200), status = rbinom(200, 1, 0.6), p = runif(200))
+r <- stdca_dt(d, outcome = "status", ttoutcome = "time", timepoint = 1,
+              predictors = "p", probability = TRUE,
+              xby = 0.05, xstop = 0.6, smooth = FALSE)
+head(r$net.benefit[, c("threshold", "all", "p")])
+
+# 竞争风险（0=删失, 1=事件, 2=竞争事件）
+d2 <- data.frame(time = rexp(200), status = sample(0:2, 200, TRUE), p = runif(200))
+r2 <- stdca_dt(d2, outcome = "status", ttoutcome = "time", timepoint = 1,
+               predictors = "p", probability = TRUE, cmprsk = TRUE,
+               xby = 0.05, xstop = 0.6, smooth = FALSE)
+head(r2$net.benefit[, c("threshold", "all", "p")])
+
+# 信息性删失的稳健 NB（CIPCW）
+r3 <- stdca_dt(d, outcome = "status", ttoutcome = "time", timepoint = 1,
+               predictors = "p", probability = TRUE, ipcw = TRUE,
+               xby = 0.05, xstop = 0.6, smooth = FALSE)
+
+}
+\references{
+Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction
+models. Med Decis Making. 2006;26(6):565-574. doi:10.1177/0272989X06295361
+
+Vickers AJ, Cronin AM, Elkin EB, Gonen M. Extensions to decision curve analysis, a novel
+method for evaluating diagnostic tests, prediction models and molecular markers.
+BMC Med Inform Decis Mak. 2008;8:53. doi:10.1186/1472-6947-8-53
+
+Aalen OO, Johansen S. An empirical transition matrix for non-homogeneous Markov chains
+based on censored observations. Scand J Stat. 1978;5(3):141-150.
+
+Vickers AJ, Van Calster B, Steyerberg EW. Net benefit approaches to the evaluation of
+prediction models, molecular markers, and diagnostic tests. BMJ. 2016;352:i6.
+doi:10.1136/bmj.i6
+
+Van Calster B, Wynants L, Verbeek JFM, et al. Reporting and interpreting decision curve
+analysis: a guide for investigators. Eur Urol. 2018;74(6):796-804.
+doi:10.1016/j.eururo.2018.08.038
+
+Farahmand A, Lopez-Mendez M, Sadatsafavi M, Safari A, Lee TY. Robust decision curve
+analysis for survival risk prediction models in the presence of informative censoring.
+arXiv:2611.21953. 2026.
+}
+\seealso{
+\code{\link[=stdca_df]{stdca_df()}}, \code{\link[=ev_dca_surv]{ev_dca_surv()}}
 }
