@@ -11,7 +11,8 @@ ev_dca(
   xlim = c(0.001, 0.999),
   xby = 0.001,
   smooth = TRUE,
-  loess.span = 0.1
+  loess.span = 0.1,
+  boot = 0
 )
 }
 \arguments{
@@ -28,6 +29,8 @@ ev_dca(
 \item{smooth}{是否 loess 平滑}
 
 \item{loess.span}{平滑跨度}
+
+\item{boot}{bootstrap 次数（0=不算）；>0 时 net_benefit 增列 <prob>_lo/_hi 与 _dlo/_dhi}
 }
 \value{
 ggplot；attr(p, "linr")$net_benefit 为净获益 data.table
