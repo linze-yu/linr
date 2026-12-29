@@ -16,7 +16,10 @@ dca_dt(
   intervention = FALSE,
   interventionper = 100,
   smooth = TRUE,
-  loess.span = 0.1
+  loess.span = 0.1,
+  boot = 0,
+  seed = 2025,
+  conf = 0.95
 )
 }
 \arguments{
@@ -43,6 +46,12 @@ dca_dt(
 \item{smooth}{是否 loess 平滑}
 
 \item{loess.span}{平滑跨度}
+
+\item{boot}{bootstrap 次数（0=不算）；>0 时在 net.benefit 里追加点态 CI 列：<pred>_lo/_hi、<pred>_dlo/_dhi（模型−all 的差）、all_lo/_hi}
+
+\item{seed}{bootstrap 随机种子}
+
+\item{conf}{置信水平（默认 0.95）}
 }
 \value{
 list：net.benefit / interventions.avoided / N / predictors / interventions.avoided.per
