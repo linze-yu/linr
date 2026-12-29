@@ -1,22 +1,74 @@
 #' @title 时间依赖决策曲线分析（survival DCA，data.frame 版）
-#' @description Vickers 的 stdca（生存资料时间点 DCA），返回 net.benefit 表
+#'
+#' @description
+#' 生存资料在时间点 `timepoint`（τ）的决策曲线——Vickers 等 2008 年对 DCA 的生存扩展。
+#' 把「到 τ 为止是否发生事件」当作二分类结局 `Y(τ)`，但风险用 **Kaplan–Meier**
+#' （`cmprsk = TRUE` 时用 **Aalen–Johansen 累积发生率**）估计，而不是简单比例。
+#'
+#' @details
+#' - 每个阈值 `t`：把 `predictor > t` 的人挑出来（x=1），用该子集的 KM 估
+#'   `p̂ = P(事件 ≤ τ | x=1)`，则
+#'   `NB(t) = p̂·P(x=1) − (1−p̂)·P(x=1)·t/(1−t)`；
+#'   `all` 用全体 KM 的 `P(事件 ≤ τ)`。
+#' - **删失**：KM 假定删失非信息。若删失与预后相关（信息性删失），改用
+#'   `stdca_dt(ipcw = TRUE)` 的 CIPCW 估计（Farahmand 2026）。
+#' - **`cmprsk = TRUE`**：`outcome` 编码 0 = 删失 / 1 = 事件 / 2 = 竞争事件，
+#'   子集风险改用 `cmprsk::cuminc` 的累积发生率（Vickers 2008 的竞争风险扩展）。
+#' - `probability = FALSE`（默认 NULL→FALSE）时用 Cox 把预测列转成 τ 时刻的预测概率
+#'   （比例风险假设，可能校准误差）。
+#' - `timepoint` 与时间列同单位（例如天）。
+#' - 与 `stdca_dt()` 的 KM 路径数值一致；dt 版按子集大小去重、只算一次 KM，更快。
+#'
 #' @param data data.frame
-#' @param outcome 结局列名（0/1）
+#' @param outcome 结局列名（0/1；`cmprsk=TRUE` 时 0/1/2）
 #' @param ttoutcome 生存时间列名
-#' @param timepoint 时间点（天）
-#' @param predictors 预测列名向量
-#' @param xstart 阈值起点
-#' @param xstop 阈值终点
-#' @param xby 阈值步长
-#' @param ymin 净获益下限
-#' @param probability predictors 是否为概率（TRUE/FALSE 向量）
+#' @param timepoint 时间点 τ（与时间同单位，如天）
+#' @param predictors 预测列名向量（多个模型）
+#' @param xstart 阈值起点，默认 0.001
+#' @param xstop 阈值终点，默认 0.999
+#' @param xby 阈值步长，默认 0.001
+#' @param ymin 净获益下限（兼容参数）
+#' @param probability predictors 是否已是概率（TRUE/FALSE 向量；NULL/FALSE → Cox 转概率）
 #' @param harm harm 向量（可选）
-#' @param intervention 是否输出干预相关量
-#' @param interventionper 每多少干预报一次
-#' @param smooth 是否 loess 平滑
-#' @param loess.span 平滑跨度
-#' @param cmprsk 是否竞争风险
-#' @return list（net.benefit 等）
+#' @param intervention 是否输出 `interventions.avoided`
+#' @param interventionper 每多少人报一次「少干预」（默认 100）
+#' @param smooth 是否 loess 平滑（默认 TRUE）
+#' @param loess.span loess 跨度（默认 0.10）
+#' @param cmprsk 是否竞争风险（TRUE → 用 Aalen–Johansen / `cmprsk::cuminc`）
+#'
+#' @return `list`：`net.benefit`（data.table：threshold / all / none / w / 各 predictor 的
+#'   NB 与 `_sm`）、`interventions.avoided`、`N`、`predictors`、`interventions.avoided.per`
+#'
+#' @references
+#' Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction
+#' models. Med Decis Making. 2006;26(6):565-574. doi:10.1177/0272989X06295361
+#'
+#' Vickers AJ, Cronin AM, Elkin EB, Gonen M. Extensions to decision curve analysis, a novel
+#' method for evaluating diagnostic tests, prediction models and molecular markers.
+#' BMC Med Inform Decis Mak. 2008;8:53. doi:10.1186/1472-6947-8-53
+#'
+#' Aalen OO, Johansen S. An empirical transition matrix for non-homogeneous Markov chains
+#' based on censored observations. Scand J Stat. 1978;5(3):141-150.
+#'
+#' Vickers AJ, Van Calster B, Steyerberg EW. Net benefit approaches to the evaluation of
+#' prediction models, molecular markers, and diagnostic tests. BMJ. 2016;352:i6.
+#' doi:10.1136/bmj.i6
+#'
+#' Van Calster B, Wynants L, Verbeek JFM, et al. Reporting and interpreting decision curve
+#' analysis: a guide for investigators. Eur Urol. 2018;74(6):796-804.
+#' doi:10.1016/j.eururo.2018.08.038
+#'
+#' @seealso [stdca_dt()], [ev_dca_surv()]
+#'
+#' @examples
+#' set.seed(1)
+#' d <- data.frame(time = rexp(200), status = rbinom(200, 1, 0.6), p = runif(200))
+#' r <- stdca_df(d, outcome = "status", ttoutcome = "time", timepoint = 1,
+#'               predictors = "p", probability = TRUE,
+#'               xby = 0.05, xstop = 0.6, smooth = FALSE)
+#' head(r$net.benefit[, c("threshold", "all", "p")])
+#'
+#' @md
 #' @export
 stdca_df <- function(data, outcome, ttoutcome, timepoint, predictors,
                   xstart = 0.001, xstop = 0.999, xby = 0.001,
