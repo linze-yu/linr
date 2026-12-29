@@ -18,7 +18,11 @@ stdca_dt(
   intervention = FALSE,
   interventionper = 100,
   smooth = TRUE,
-  loess.span = 0.1
+  loess.span = 0.1,
+  cmprsk = FALSE,
+  ipcw = FALSE,
+  ipcw_vars = NULL,
+  ipcw_minprob = 0.02
 )
 }
 \arguments{
@@ -49,6 +53,14 @@ stdca_dt(
 \item{smooth}{是否 loess 平滑}
 
 \item{loess.span}{平滑跨度}
+
+\item{cmprsk}{TRUE=竞争风险（outcome 编码 0=删失/1=事件/2=竞争事件），用 Aalen-Johansen CIF 代替 KM（Vickers 2008 扩展）}
+
+\item{ipcw}{TRUE=条件逆概率删失加权（CIPCW, Farahmand 2026）NB：Cox 删失模型 + 加权 Prev/Se/Sp，抗信息性删失}
+
+\item{ipcw_vars}{删失模型协变量列名（默认 NULL → 用 predictors）}
+
+\item{ipcw_minprob}{删失概率 Ĝ 的下限截断（默认 0.02，即权重上限 50）}
 }
 \value{
 list：net.benefit / interventions.avoided / N / predictors / interventions.avoided.per
