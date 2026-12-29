@@ -13,7 +13,10 @@ ev_dca_surv(
   xlim = c(0.001, 0.999),
   xby = 0.001,
   smooth = TRUE,
-  loess.span = 0.1
+  loess.span = 0.1,
+  cmprsk = FALSE,
+  probability = FALSE,
+  ipcw = FALSE
 )
 }
 \arguments{
@@ -34,6 +37,12 @@ ev_dca_surv(
 \item{smooth}{是否 loess 平滑}
 
 \item{loess.span}{平滑跨度}
+
+\item{cmprsk}{TRUE=竞争风险（status 编码 0=删失/1=事件/2=竞争事件），用 Aalen-Johansen CIF}
+
+\item{probability}{points 是否已经是预测概率（默认 FALSE，用 Cox 转换 points→概率）}
+
+\item{ipcw}{TRUE=条件逆概率删失加权（CIPCW）的稳健 NB}
 }
 \value{
 ggplot；attr(p, "linr")$net_benefit
