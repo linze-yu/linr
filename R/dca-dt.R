@@ -1,6 +1,17 @@
 # 决策曲线计算（data.table 高性能版）：只算 net benefit，不画图 ------------
 # 对应 data.frame 版 dca_df()；净值数值逐列一致（all.equal 通过）。
 
+# 单个预测向量在阈值网格上的净获益（bootstrap 复用）
+.nb_vec <- function(p, y, th, w) {
+  N <- length(y)
+  o <- order(p, decreasing = TRUE)
+  n_ge <- N - findInterval(th, sort(p), left.open = TRUE)
+  cs <- c(0, cumsum(y[o]))
+  TPv <- cs[n_ge + 1L]
+  FPv <- n_ge - TPv
+  TPv / N - (FPv / N) * w
+}
+
 #' @title dca_dt
 #' @description 决策曲线净获益（高性能 data.table 版，仅计算）。与 dca_df() 的 net.benefit 数值一致，
 #'   但去掉逐阈值循环：排序 + 前缀和一次算完所有阈值。
@@ -16,12 +27,16 @@
 #' @param interventionper 每多少干预报一次
 #' @param smooth 是否 loess 平滑
 #' @param loess.span 平滑跨度
+#' @param boot bootstrap 次数（0=不算）；>0 时在 net.benefit 里追加点态 CI 列：<pred>_lo/_hi、<pred>_dlo/_dhi（模型−all 的差）、all_lo/_hi
+#' @param seed bootstrap 随机种子
+#' @param conf 置信水平（默认 0.95）
 #' @return list：net.benefit / interventions.avoided / N / predictors / interventions.avoided.per
 #' @export
 dca_dt <- function(data, outcome, predictors, xstart = 0.001, xstop = 0.999,
                    xby = 0.001, probability = TRUE, harm = NULL,
                    intervention = FALSE, interventionper = 100,
-                   smooth = TRUE, loess.span = 0.10) {
+                   smooth = TRUE, loess.span = 0.10,
+                   boot = 0, seed = 2025, conf = 0.95) {
   if (!is.data.frame(data)) stop("Input data must be class data.frame")
   keep <- stats::complete.cases(data[, c(outcome, predictors), drop = FALSE])
   data <- data[keep, c(outcome, predictors), drop = FALSE]
@@ -58,6 +73,7 @@ dca_dt <- function(data, outcome, predictors, xstart = 0.001, xstop = 0.999,
   )
   interv <- data.table::data.table(threshold = th)
 
+  plist <- vector("list", pred.n)
   for (m in seq_len(pred.n)) {
     nm <- predictors[m]
     p <- data[[nm]]
@@ -70,6 +86,8 @@ dca_dt <- function(data, outcome, predictors, xstart = 0.001, xstop = 0.999,
       p <- stats::fitted(fit)
       message(nm, " converted to a probability with logistic regression.")
     }
+
+    plist[[m]] <- p
 
     # 排序 + 前缀和：n_ge = #{p >= t}；TP = 前 n_ge 个（按 p 降序）里的事件数
     o <- order(p, decreasing = TRUE)
@@ -94,6 +112,38 @@ dca_dt <- function(data, outcome, predictors, xstart = 0.001, xstop = 0.999,
     iv <- (nb[[paste0(nm, "_N")]] - nb[["all"]]) * interventionper / w
     iv[!is.finite(iv)] <- NA_real_
     interv[[paste0(nm, "_N")]] <- iv
+  }
+
+  # bootstrap 点态置信区间（可选）
+  if (boot > 0) {
+    B <- as.integer(boot)
+    set.seed(seed)
+    ql <- (1 - conf) / 2
+    qh <- 1 - ql
+    allb <- matrix(NA_real_, B, length(th))
+    bmat <- lapply(seq_len(pred.n), function(i) matrix(NA_real_, B, length(th)))
+    for (bb in seq_len(B)) {
+      ii <- sample.int(N, N, replace = TRUE)
+      yb <- y[ii]
+      eb <- mean(yb)
+      allb[bb, ] <- eb - (1 - eb) * w
+      for (m in seq_len(pred.n)) {
+        bmat[[m]][bb, ] <- .nb_vec(plist[[m]][ii], yb, th, w) - harm[m]
+      }
+    }
+    qfun <- function(x) stats::quantile(x, probs = c(ql, qh), names = FALSE)
+    for (m in seq_len(pred.n)) {
+      nm <- predictors[m]
+      qv <- apply(bmat[[m]], 2, qfun)
+      nb[[paste0(nm, "_lo")]] <- qv[1, ]
+      nb[[paste0(nm, "_hi")]] <- qv[2, ]
+      dv <- apply(bmat[[m]] - allb, 2, qfun)
+      nb[[paste0(nm, "_dlo")]] <- dv[1, ]
+      nb[[paste0(nm, "_dhi")]] <- dv[2, ]
+    }
+    qa <- apply(allb, 2, qfun)
+    nb[["all_lo"]] <- qa[1, ]
+    nb[["all_hi"]] <- qa[2, ]
   }
 
   if (isTRUE(smooth)) {
