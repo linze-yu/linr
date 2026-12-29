@@ -26,39 +26,89 @@ stdca_df(
 \arguments{
 \item{data}{data.frame}
 
-\item{outcome}{结局列名（0/1）}
+\item{outcome}{结局列名（0/1；\code{cmprsk=TRUE} 时 0/1/2）}
 
 \item{ttoutcome}{生存时间列名}
 
-\item{timepoint}{时间点（天）}
+\item{timepoint}{时间点 τ（与时间同单位，如天）}
 
-\item{predictors}{预测列名向量}
+\item{predictors}{预测列名向量（多个模型）}
 
-\item{xstart}{阈值起点}
+\item{xstart}{阈值起点，默认 0.001}
 
-\item{xstop}{阈值终点}
+\item{xstop}{阈值终点，默认 0.999}
 
-\item{xby}{阈值步长}
+\item{xby}{阈值步长，默认 0.001}
 
-\item{ymin}{净获益下限}
+\item{ymin}{净获益下限（兼容参数）}
 
-\item{probability}{predictors 是否为概率（TRUE/FALSE 向量）}
+\item{probability}{predictors 是否已是概率（TRUE/FALSE 向量；NULL/FALSE → Cox 转概率）}
 
 \item{harm}{harm 向量（可选）}
 
-\item{intervention}{是否输出干预相关量}
+\item{intervention}{是否输出 \code{interventions.avoided}}
 
-\item{interventionper}{每多少干预报一次}
+\item{interventionper}{每多少人报一次「少干预」（默认 100）}
 
-\item{smooth}{是否 loess 平滑}
+\item{smooth}{是否 loess 平滑（默认 TRUE）}
 
-\item{loess.span}{平滑跨度}
+\item{loess.span}{loess 跨度（默认 0.10）}
 
-\item{cmprsk}{是否竞争风险}
+\item{cmprsk}{是否竞争风险（TRUE → 用 Aalen–Johansen / \code{cmprsk::cuminc}）}
 }
 \value{
-list（net.benefit 等）
+\code{list}：\code{net.benefit}（data.table：threshold / all / none / w / 各 predictor 的
+NB 与 \verb{_sm}）、\code{interventions.avoided}、\code{N}、\code{predictors}、\code{interventions.avoided.per}
 }
 \description{
-Vickers 的 stdca（生存资料时间点 DCA），返回 net.benefit 表
+生存资料在时间点 \code{timepoint}（τ）的决策曲线——Vickers 等 2008 年对 DCA 的生存扩展。
+把「到 τ 为止是否发生事件」当作二分类结局 \code{Y(τ)}，但风险用 \strong{Kaplan–Meier}
+（\code{cmprsk = TRUE} 时用 \strong{Aalen–Johansen 累积发生率}）估计，而不是简单比例。
+}
+\details{
+\itemize{
+\item 每个阈值 \code{t}：把 \code{predictor > t} 的人挑出来（x=1），用该子集的 KM 估
+\verb{p̂ = P(事件 ≤ τ | x=1)}，则
+\verb{NB(t) = p̂·P(x=1) − (1−p̂)·P(x=1)·t/(1−t)}；
+\code{all} 用全体 KM 的 \verb{P(事件 ≤ τ)}。
+\item \strong{删失}：KM 假定删失非信息。若删失与预后相关（信息性删失），改用
+\code{stdca_dt(ipcw = TRUE)} 的 CIPCW 估计（Farahmand 2026）。
+\item \strong{\code{cmprsk = TRUE}}：\code{outcome} 编码 0 = 删失 / 1 = 事件 / 2 = 竞争事件，
+子集风险改用 \code{cmprsk::cuminc} 的累积发生率（Vickers 2008 的竞争风险扩展）。
+\item \code{probability = FALSE}（默认 NULL→FALSE）时用 Cox 把预测列转成 τ 时刻的预测概率
+（比例风险假设，可能校准误差）。
+\item \code{timepoint} 与时间列同单位（例如天）。
+\item 与 \code{stdca_dt()} 的 KM 路径数值一致；dt 版按子集大小去重、只算一次 KM，更快。
+}
+}
+\examples{
+set.seed(1)
+d <- data.frame(time = rexp(200), status = rbinom(200, 1, 0.6), p = runif(200))
+r <- stdca_df(d, outcome = "status", ttoutcome = "time", timepoint = 1,
+              predictors = "p", probability = TRUE,
+              xby = 0.05, xstop = 0.6, smooth = FALSE)
+head(r$net.benefit[, c("threshold", "all", "p")])
+
+}
+\references{
+Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction
+models. Med Decis Making. 2006;26(6):565-574. doi:10.1177/0272989X06295361
+
+Vickers AJ, Cronin AM, Elkin EB, Gonen M. Extensions to decision curve analysis, a novel
+method for evaluating diagnostic tests, prediction models and molecular markers.
+BMC Med Inform Decis Mak. 2008;8:53. doi:10.1186/1472-6947-8-53
+
+Aalen OO, Johansen S. An empirical transition matrix for non-homogeneous Markov chains
+based on censored observations. Scand J Stat. 1978;5(3):141-150.
+
+Vickers AJ, Van Calster B, Steyerberg EW. Net benefit approaches to the evaluation of
+prediction models, molecular markers, and diagnostic tests. BMJ. 2016;352:i6.
+doi:10.1136/bmj.i6
+
+Van Calster B, Wynants L, Verbeek JFM, et al. Reporting and interpreting decision curve
+analysis: a guide for investigators. Eur Urol. 2018;74(6):796-804.
+doi:10.1016/j.eururo.2018.08.038
+}
+\seealso{
+\code{\link[=stdca_dt]{stdca_dt()}}, \code{\link[=ev_dca_surv]{ev_dca_surv()}}
 }
