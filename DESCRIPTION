@@ -1,7 +1,7 @@
 Package: linr
 Type: Package
 Title: Help me use R quickly
-Version: 2.1.0
+Version: 2.1.2
 Author: Linze Yu
 Maintainer: Linze Yu <linz.yu@outlook.com>
 Depends: rio,data.table,tidyfst,tidyverse,knitr,showtext,furrr,doParallel
