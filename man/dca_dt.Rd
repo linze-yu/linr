@@ -2,7 +2,7 @@
 % Please edit documentation in R/dca-dt.R
 \name{dca_dt}
 \alias{dca_dt}
-\title{dca_dt}
+\title{决策曲线分析（净获益，data.table 高性能版）}
 \usage{
 dca_dt(
   data,
@@ -27,36 +27,87 @@ dca_dt(
 
 \item{outcome}{结局列名（0/1）}
 
-\item{predictors}{预测列名向量}
+\item{predictors}{预测列名向量（多个模型）}
 
-\item{xstart}{阈值起点}
+\item{xstart}{阈值起点，默认 0.001}
 
-\item{xstop}{阈值终点}
+\item{xstop}{阈值终点，默认 0.999}
 
-\item{xby}{阈值步长}
+\item{xby}{阈值步长，默认 0.001}
 
-\item{probability}{predictors 是否为概率（标量自动循环；FALSE 则 glm 转概率）}
+\item{probability}{predictors 是否已是概率（标量自动循环；FALSE 用 glm 转概率）}
 
 \item{harm}{harm 向量（可选）}
 
-\item{intervention}{是否输出 interventions.avoided（兼容原版返回值结构）}
+\item{intervention}{是否输出 \code{interventions.avoided}（兼容旧版结构）}
 
-\item{interventionper}{每多少干预报一次}
+\item{interventionper}{每多少人报一次「少干预」（默认 100）}
 
-\item{smooth}{是否 loess 平滑}
+\item{smooth}{是否 loess 平滑（默认 TRUE）}
 
-\item{loess.span}{平滑跨度}
+\item{loess.span}{loess 跨度（默认 0.10）}
 
-\item{boot}{bootstrap 次数（0=不算）；>0 时在 net.benefit 里追加点态 CI 列：<pred>_lo/_hi、<pred>_dlo/_dhi（模型−all 的差）、all_lo/_hi}
+\item{boot}{bootstrap 次数（0 = 不算）；>0 时追加点态 CI 列}
 
-\item{seed}{bootstrap 随机种子}
+\item{seed}{bootstrap 随机种子（默认 2025）}
 
 \item{conf}{置信水平（默认 0.95）}
 }
 \value{
-list：net.benefit / interventions.avoided / N / predictors / interventions.avoided.per
+\code{list}：\code{net.benefit}（data.table，列同 \code{dca_df()}，\code{boot>0} 时多 CI 列）、
+\code{interventions.avoided}、\code{N}、\code{predictors}（predictor / harm.applied / probability）、
+\code{interventions.avoided.per}
 }
 \description{
-决策曲线净获益（高性能 data.table 版，仅计算）。与 dca_df() 的 net.benefit 数值一致，
-  但去掉逐阈值循环：排序 + 前缀和一次算完所有阈值。
+与 \code{\link[=dca_df]{dca_df()}} 同一定义（Vickers & Elkin 2006 的 net benefit），
+但用「排序 + 前缀和」一次算完所有阈值（O(N log N)），不再逐阈值循环。
+数值与 \code{dca_df()} 逐列一致（all.equal 通过）。
+}
+\details{
+\itemize{
+\item 净获益：\code{NB(t) = TP(t)/n - FP(t)/n * t/(1-t)}，参考线 \code{all}（全部干预）和 \code{none}（= 0）。
+判为阳性的规则是\strong{严格大于}：\code{p > t}。
+\item \strong{\code{boot}}（>0 时）：行重抽样 bootstrap，在 \code{net.benefit} 追加点态 CI 列：
+\itemize{
+\item \verb{<pred>_lo} / \verb{<pred>_hi}：模型 NB 的 CI
+\item \verb{<pred>_dlo} / \verb{<pred>_dhi}：\strong{NB(模型) − NB(treat-all) 的差值的 CI}
+（Vickers 2023 建议报告的口径：不要拿模型的 CI 下界去跟 \code{all} 的曲线比）
+\item \code{all_lo} / \code{all_hi}：treat-all 的 CI
+}
+\item \code{harm}：每条曲线一个常数危害；\code{interventions.avoided} 的换算为
+\verb{(NB − NB_all) * interventionper / (t/(1-t))}。
+\item \code{probability = FALSE} → logistic 回归把该列转成概率。
+\item 阈值 \verb{>= 1} 自动剔除（\code{t/(1-t)=Inf}）并 warning。
+}
+}
+\examples{
+set.seed(1)
+d <- data.frame(y = rbinom(500, 1, 0.3), p = runif(500))
+r <- dca_dt(d, outcome = "y", predictors = "p", probability = TRUE,
+            xby = 0.05, xstop = 0.6, smooth = FALSE, boot = 50)
+head(r$net.benefit[, c("threshold", "all", "p", "p_lo", "p_hi")])
+
+}
+\references{
+Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction
+models. Med Decis Making. 2006;26(6):565-574. doi:10.1177/0272989X06295361
+
+Vickers AJ, Cronin AM, Elkin EB, Gonen M. Extensions to decision curve analysis, a novel
+method for evaluating diagnostic tests, prediction models and molecular markers.
+BMC Med Inform Decis Mak. 2008;8:53. doi:10.1186/1472-6947-8-53
+
+Vickers AJ, Van Calster B, Steyerberg EW. Net benefit approaches to the evaluation of
+prediction models, molecular markers, and diagnostic tests. BMJ. 2016;352:i6.
+doi:10.1136/bmj.i6
+
+Van Calster B, Wynants L, Verbeek JFM, et al. Reporting and interpreting decision curve
+analysis: a guide for investigators. Eur Urol. 2018;74(6):796-804.
+doi:10.1016/j.eururo.2018.08.038
+
+Vickers AJ, Van Calster B, Wynants L, Steyerberg EW. Decision curve analysis: confidence
+intervals and hypothesis testing for net benefit. Diagn Progn Res. 2023;7:11.
+doi:10.1186/s41512-023-00148-y
+}
+\seealso{
+\code{\link[=dca_df]{dca_df()}}, \code{\link[=ev_dca]{ev_dca()}}, \code{\link[=stdca_dt]{stdca_dt()}}
 }
