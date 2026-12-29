@@ -117,11 +117,12 @@ ev_calib <- function(data, bins = 5, cut_method = c("train", "self"),
 #' @param xby 阈值步长
 #' @param smooth 是否 loess 平滑
 #' @param loess.span 平滑跨度
+#' @param boot bootstrap 次数（0=不算）；>0 时 net_benefit 增列 <prob>_lo/_hi 与 _dlo/_dhi
 #' @return ggplot；attr(p, "linr")$net_benefit 为净获益 data.table
 #' @export
 ev_dca <- function(data, truth = "truth", prob = "prob.Yes",
                    xlim = c(0.001, 0.999), xby = 0.001,
-                   smooth = TRUE, loess.span = 0.1) {
+                   smooth = TRUE, loess.span = 0.1, boot = 0) {
   .check_cols(data, c(truth, prob))
   y <- .as01(data[[truth]])
   pv <- as.numeric(data[[prob]])
@@ -130,7 +131,7 @@ ev_dca <- function(data, truth = "truth", prob = "prob.Yes",
   pred <- dca_dt(df, outcome = "risk_p", predictors = "prob",
                  xstart = xlim[1], xstop = xlim[2], xby = xby,
                  smooth = smooth, loess.span = loess.span,
-                 probability = TRUE)
+                 probability = TRUE, boot = boot)
   nb <- data.table::as.data.table(pred$net.benefit)
   p <- .dca_plot(nb, sm = "prob_sm")
   attr(p, "linr") <- list(net_benefit = nb)
@@ -148,20 +149,26 @@ ev_dca <- function(data, truth = "truth", prob = "prob.Yes",
 #' @param xby 阈值步长
 #' @param smooth 是否 loess 平滑
 #' @param loess.span 平滑跨度
+#' @param cmprsk TRUE=竞争风险（status 编码 0=删失/1=事件/2=竞争事件），用 Aalen-Johansen CIF
+#' @param probability points 是否已经是预测概率（默认 FALSE，用 Cox 转换 points→概率）
+#' @param ipcw TRUE=条件逆概率删失加权（CIPCW）的稳健 NB
 #' @return ggplot；attr(p, "linr")$net_benefit
 #' @export
 ev_dca_surv <- function(data, horizon = 1, time = "time", status = "Status",
                         points = "points", xlim = c(0.001, 0.999), xby = 0.001,
-                        smooth = TRUE, loess.span = 0.1) {
+                        smooth = TRUE, loess.span = 0.1, cmprsk = FALSE,
+                        probability = FALSE, ipcw = FALSE) {
   .check_cols(data, c(time, status, points))
   .need_survival()
-  df <- data.frame(Status = .as01(data[[status]]),
+  st <- if (isTRUE(cmprsk)) as.numeric(data[[status]]) else .as01(data[[status]])
+  df <- data.frame(Status = st,
                    time = as.numeric(data[[time]]),
                    points = as.numeric(data[[points]]))
   pred <- stdca_dt(df, outcome = "Status", ttoutcome = "time",
                    timepoint = 365.25 * horizon, predictors = "points",
                    xstart = xlim[1], xstop = xlim[2], xby = xby,
-                   smooth = smooth, loess.span = loess.span, probability = FALSE)
+                   smooth = smooth, loess.span = loess.span, probability = probability,
+                   cmprsk = cmprsk, ipcw = ipcw)
   nb <- data.table::as.data.table(pred$net.benefit)
   p <- .dca_plot(nb, sm = "points_sm")
   attr(p, "linr") <- list(net_benefit = nb)
