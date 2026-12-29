@@ -122,10 +122,12 @@ stdca_df <- function(data, outcome, ttoutcome, timepoint, predictors,
     if (probability[m] == F) {
       model <- NULL
       pred <- NULL
-      model <- coxph(Surv(data.matrix(data[ttoutcome]), data.matrix(data[outcome])) ~
-        data.matrix(data[predictors[m]]))
-      surv.data <- data.frame(0)
-      pred <- data.frame(1 - c(summary(survfit(model, newdata = surv.data),
+      # 逐患者 Cox 预测(原写法 surv.data=data.frame(0) 只出一值再重复,所有人同一风险)
+      dc <- data.frame(.time = as.numeric(data[[ttoutcome]]),
+                       .status = as.numeric(data[[outcome]]),
+                       .x = as.numeric(data[[predictors[m]]]))
+      model <- coxph(Surv(.time, .status) ~ .x, data = dc)
+      pred <- data.frame(1 - c(summary(survfit(model, newdata = data.frame(.x = dc$.x)),
         time = timepoint, extend = T
       )$surv))
       names(pred) <- predictors[m]
